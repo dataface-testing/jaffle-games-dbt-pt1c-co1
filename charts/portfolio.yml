@@ -1,0 +1,130 @@
+title: Portfolio Pulse
+source: games
+text: |
+  Portfolio performance across the checked-in history window, through 5 August 2026.
+  Revenue is after storefront fees and reversals. Player metrics are aggregated across titles.
+queries:
+  studio_total:
+    sql: |
+      SELECT round(sum(
+        CASE WHEN transaction_type IN ('refund', 'chargeback')
+          THEN -1 * (gross_amount_usd - platform_fee_usd)
+          ELSE gross_amount_usd - platform_fee_usd
+        END
+      ), 2) AS studio_net_revenue_usd
+      FROM transactions
+  latest_month_players:
+    sql: |
+      WITH monthly AS (
+        SELECT cast(date_trunc('month', session_start_at) AS DATE) AS activity_month,
+               count(DISTINCT player_id) AS monthly_active_players
+        FROM play_sessions
+        GROUP BY 1
+      )
+      SELECT monthly_active_players
+      FROM monthly
+      WHERE activity_month = (SELECT max(activity_month) FROM monthly)
+  title_count:
+    sql: SELECT count(*) AS titles_total FROM titles
+  monthly_revenue:
+    sql: |
+      SELECT cast(date_trunc('month', transaction_at) AS DATE) AS activity_month,
+             round(sum(
+               CASE WHEN transaction_type IN ('refund', 'chargeback')
+                 THEN -1 * (gross_amount_usd - platform_fee_usd)
+                 ELSE gross_amount_usd - platform_fee_usd
+               END
+             ), 2) AS studio_net_revenue_usd
+      FROM transactions
+      GROUP BY 1
+      ORDER BY 1
+  monthly_activity:
+    sql: |
+      SELECT cast(date_trunc('month', session_start_at) AS DATE) AS activity_month,
+             count(DISTINCT player_id) AS monthly_active_players,
+             count(*) AS sessions
+      FROM play_sessions
+      GROUP BY 1
+      ORDER BY 1
+  title_scorecard:
+    sql: |
+      WITH revenue AS (
+        SELECT title_id,
+               sum(CASE WHEN transaction_type IN ('refund', 'chargeback')
+                     THEN -1 * (gross_amount_usd - platform_fee_usd)
+                     ELSE gross_amount_usd - platform_fee_usd END) AS studio_net_revenue_usd
+        FROM transactions
+        GROUP BY 1
+      ),
+      activity AS (
+        SELECT title_id, count(DISTINCT player_id) AS active_players,
+               count(*) AS sessions,
+               round(avg(CASE WHEN duration_seconds BETWEEN 1 AND 21600 AND NOT crashed_flag
+                              THEN duration_seconds END) / 60.0, 1) AS avg_session_minutes
+        FROM play_sessions
+        GROUP BY 1
+      ),
+      reception AS (
+        SELECT title_id, count(*) AS review_count,
+               round(avg(rating), 2) AS avg_review_rating
+        FROM reviews
+        GROUP BY 1
+      )
+      SELECT t.title_name,
+             round(coalesce(r.studio_net_revenue_usd, 0), 2) AS studio_net_revenue_usd,
+             coalesce(a.active_players, 0) AS active_players,
+             coalesce(a.sessions, 0) AS sessions,
+             a.avg_session_minutes,
+             coalesce(v.review_count, 0) AS review_count,
+             v.avg_review_rating
+      FROM titles AS t
+      LEFT JOIN revenue AS r USING (title_id)
+      LEFT JOIN activity AS a USING (title_id)
+      LEFT JOIN reception AS v USING (title_id)
+      ORDER BY studio_net_revenue_usd DESC
+charts:
+  total_revenue:
+    type: kpi
+    query: studio_total
+    value: studio_net_revenue_usd
+    label: Studio net revenue
+  latest_players:
+    type: kpi
+    query: latest_month_players
+    value: monthly_active_players
+    label: Active players · latest month
+  title_count:
+    type: kpi
+    query: title_count
+    value: titles_total
+    label: Titles in portfolio
+  revenue_trend:
+    type: line
+    query: monthly_revenue
+    x: activity_month
+    y: studio_net_revenue_usd
+    title: Monthly Studio Net Revenue
+  activity_trend:
+    type: line
+    query: monthly_activity
+    x: activity_month
+    y: monthly_active_players
+    title: Monthly Active Players
+  title_scorecard:
+    type: table
+    query: title_scorecard
+    title: Title Scorecard
+rows:
+  - cols:
+      - width: "18%"
+        rows:
+          - total_revenue
+          - latest_players
+          - title_count
+      - width: "54%"
+        rows:
+          - revenue_trend
+      - width: "28%"
+        rows:
+          - activity_trend
+  - title_scorecard

@@ -1,0 +1,68 @@
+title: Live Ops Health
+source: games
+text: |
+  Release execution and session reliability across the checked-in history window.
+  Release rows are aggregated by release type or shown as release-level operational details.
+queries:
+  release_summary:
+    sql: |
+      SELECT release_type, count(*) AS release_count,
+             sum(qa_bug_count) AS qa_bugs,
+             round(avg(dev_days_actual - dev_days_estimated), 1) AS avg_days_variance,
+             count(*) FILTER (WHERE dev_days_actual > dev_days_estimated) AS over_budget,
+             count(*) FILTER (WHERE is_rollback) AS rollbacks
+      FROM releases
+      GROUP BY 1
+      ORDER BY qa_bugs DESC
+  release_detail:
+    sql: |
+      SELECT t.title_name, cast(r.released_at AS DATE) AS released_date,
+             r.release_type, r.app_version,
+             r.dev_days_estimated,
+             r.dev_days_actual - r.dev_days_estimated AS days_variance,
+             r.qa_bug_count, r.is_rollback
+      FROM releases AS r
+      JOIN titles AS t USING (title_id)
+      ORDER BY r.released_at DESC
+  crash_by_title_platform:
+    sql: |
+      SELECT t.title_name, p.platform_family,
+             count(*) AS sessions,
+             round(avg(CASE WHEN s.crashed_flag THEN 1.0 ELSE 0.0 END), 4) AS crash_rate
+      FROM play_sessions AS s
+      JOIN titles AS t USING (title_id)
+      JOIN platforms AS p USING (platform)
+      GROUP BY 1, 2
+      ORDER BY crash_rate DESC
+charts:
+  bugs_by_release_type:
+    type: bar
+    query: release_summary
+    x: release_type
+    y: qa_bugs
+    title: QA Bugs By Release Type
+  session_crashes:
+    type: bar
+    query: crash_by_title_platform
+    x: title_name
+    y: crash_rate
+    color: platform_family
+    title: Crash Rate By Title And Platform Family
+  release_table:
+    type: table
+    query: release_detail
+    title: Release Execution Detail
+  release_summary_table:
+    type: table
+    query: release_summary
+    title: Release Summary
+rows:
+  - cols:
+      - width: "50%"
+        rows:
+          - bugs_by_release_type
+      - width: "50%"
+        rows:
+          - session_crashes
+  - release_summary_table
+  - release_table

@@ -1,0 +1,16 @@
+published_to: "https://dbtcharts.com/pt1c-03co1/jaffle-games-dbt-pt1c-co1/"
+sources:
+  games:
+    type: csv
+    files:
+      platforms: seeds/raw_platforms.csv
+      titles: seeds/raw_titles.csv
+      title_platforms: seeds/raw_title_platforms.csv
+      skus: seeds/raw_skus.csv
+      players: seeds/raw_players.csv
+      releases: seeds/raw_releases.csv
+      reviews: seeds/raw_reviews.csv
+      transactions: seeds/raw_transactions.csv
+      play_sessions: seeds/raw_play_sessions.csv
+      marketing_spend: seeds/raw_marketing_spend.csv
+      high_scores: seeds/raw_high_scores.csv

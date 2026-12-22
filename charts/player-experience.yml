@@ -1,0 +1,102 @@
+title: Player Experience
+source: games
+text: |
+  Cohort retention, play engagement and review reception through 5 August 2026.
+  Retention denominators include only cohorts old enough to observe each week.
+queries:
+  cohort_retention:
+    sql: |
+      WITH players_by_cohort AS (
+        SELECT player_id,
+               lower(replace(trim(acquisition_channel), ' ', '_')) AS acquisition_channel,
+               cast(date_trunc('week', registered_at) AS DATE) AS cohort_week
+        FROM players
+      ),
+      week_offsets AS (
+        SELECT * FROM (VALUES (0), (1), (2), (3), (4), (5), (6), (7), (8)) AS offsets(week_offset)
+      ),
+      eligible AS (
+        SELECT p.acquisition_channel, w.week_offset,
+               count(DISTINCT p.player_id) AS cohort_size
+        FROM players_by_cohort AS p
+        CROSS JOIN week_offsets AS w
+        WHERE p.cohort_week + w.week_offset * INTERVAL '1 week' <= DATE '2026-08-05'
+        GROUP BY 1, 2
+      ),
+      active AS (
+        SELECT p.acquisition_channel,
+               date_diff('week', p.cohort_week,
+                         cast(date_trunc('week', s.session_start_at) AS DATE)) AS week_offset,
+               count(DISTINCT p.player_id) AS retained_players
+        FROM players_by_cohort AS p
+        JOIN play_sessions AS s USING (player_id)
+        WHERE date_diff('week', p.cohort_week,
+                        cast(date_trunc('week', s.session_start_at) AS DATE)) BETWEEN 0 AND 8
+        GROUP BY 1, 2
+      )
+      SELECT e.acquisition_channel, e.week_offset, e.cohort_size,
+             coalesce(a.retained_players, 0) AS retained_players,
+             round(coalesce(a.retained_players, 0) / nullif(e.cohort_size, 0), 4) AS retention_rate
+      FROM eligible AS e
+      LEFT JOIN active AS a USING (acquisition_channel, week_offset)
+      ORDER BY e.week_offset, e.acquisition_channel
+  title_reviews:
+    sql: |
+      SELECT t.title_name, count(r.review_id) AS review_count,
+             round(avg(r.rating), 2) AS avg_rating,
+             round(avg(CASE WHEN r.is_recommended THEN 1.0 ELSE 0.0 END), 3) AS recommend_rate
+      FROM titles AS t
+      LEFT JOIN reviews AS r USING (title_id)
+      GROUP BY 1
+      ORDER BY review_count DESC
+  title_engagement:
+    sql: |
+      SELECT t.title_name, count(DISTINCT s.player_id) AS active_players,
+             count(s.session_id) AS sessions,
+             round(avg(CASE WHEN s.duration_seconds BETWEEN 1 AND 21600 AND NOT s.crashed_flag
+                            THEN s.duration_seconds END) / 60.0, 1) AS avg_session_minutes,
+             round(avg(CASE WHEN s.crashed_flag THEN 1.0 ELSE 0.0 END), 4) AS crash_rate
+      FROM titles AS t
+      LEFT JOIN play_sessions AS s USING (title_id)
+      GROUP BY 1
+      ORDER BY active_players DESC
+charts:
+  retention_curve:
+    type: line
+    query: cohort_retention
+    x: week_offset
+    y: retention_rate
+    color: acquisition_channel
+    title: Observable Retention By Acquisition Channel
+  reviews_scatter:
+    type: scatter
+    query: title_reviews
+    x: avg_rating
+    y: recommend_rate
+    color: title_name
+    title: Review Rating And Recommendation Rate
+  engagement_by_title:
+    type: bar
+    query: title_engagement
+    x: title_name
+    y: active_players
+    title: Active Players By Title
+  engagement_detail:
+    type: table
+    query: title_engagement
+    title: Engagement And Session Health
+rows:
+  - cols:
+      - width: "58%"
+        rows:
+          - retention_curve
+      - width: "42%"
+        rows:
+          - reviews_scatter
+  - cols:
+      - width: "52%"
+        rows:
+          - engagement_by_title
+      - width: "48%"
+        rows:
+          - engagement_detail

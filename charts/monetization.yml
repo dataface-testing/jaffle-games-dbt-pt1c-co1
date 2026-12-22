@@ -1,0 +1,86 @@
+title: Monetization & Finance
+source: games
+text: |
+  Sales mix and studio revenue across the history window, through 5 August 2026.
+  Reversals reduce net revenue; player-level transaction details are not shown.
+queries:
+  category_performance:
+    sql: |
+      WITH categorized AS (
+        SELECT CASE WHEN t.transaction_type = 'premium_purchase' THEN 'premium_base'
+                    ELSE coalesce(s.sku_category, 'other') END AS purchase_category,
+               t.transaction_type, t.gross_amount_usd, t.platform_fee_usd
+        FROM transactions AS t
+        LEFT JOIN skus AS s USING (sku_id)
+      )
+      SELECT purchase_category,
+             round(sum(CASE WHEN transaction_type NOT IN ('refund', 'chargeback')
+                            THEN gross_amount_usd ELSE 0 END), 2) AS gross_usd,
+             round(sum(CASE WHEN transaction_type IN ('refund', 'chargeback')
+                            THEN -gross_amount_usd ELSE gross_amount_usd END), 2) AS net_usd,
+             round(sum(CASE WHEN transaction_type IN ('refund', 'chargeback')
+                            THEN -(gross_amount_usd - platform_fee_usd)
+                            ELSE gross_amount_usd - platform_fee_usd END), 2) AS studio_net_revenue_usd,
+             count(*) FILTER (WHERE transaction_type NOT IN ('refund', 'chargeback')) AS purchase_count,
+             count(*) FILTER (WHERE transaction_type IN ('refund', 'chargeback')) AS reversal_count
+      FROM categorized
+      GROUP BY 1
+      ORDER BY studio_net_revenue_usd DESC
+  monthly_revenue:
+    sql: |
+      SELECT cast(date_trunc('month', transaction_at) AS DATE) AS activity_month,
+             CASE WHEN transaction_type IN ('iap', 'season_pass') THEN 'live_service'
+                  WHEN transaction_type IN ('premium_purchase', 'dlc') THEN 'catalog'
+                  ELSE 'reversals' END AS revenue_stream,
+             round(sum(CASE WHEN transaction_type IN ('refund', 'chargeback')
+                            THEN -1 * (gross_amount_usd - platform_fee_usd)
+                            ELSE gross_amount_usd - platform_fee_usd END), 2) AS studio_net_revenue_usd
+      FROM transactions
+      GROUP BY 1, 2
+      ORDER BY 1, 2
+  platform_performance:
+    sql: |
+      SELECT t.platform,
+             round(sum(CASE WHEN t.transaction_type IN ('refund', 'chargeback')
+                            THEN -1 * (t.gross_amount_usd - t.platform_fee_usd)
+                            ELSE t.gross_amount_usd - t.platform_fee_usd END), 2) AS studio_net_revenue_usd,
+             count(DISTINCT CASE WHEN t.transaction_type NOT IN ('refund', 'chargeback')
+                                 THEN t.player_id END) AS paying_players,
+             count(*) AS transactions
+      FROM transactions AS t
+      GROUP BY 1
+      ORDER BY studio_net_revenue_usd DESC
+charts:
+  category_revenue:
+    type: bar
+    query: category_performance
+    x: purchase_category
+    y: [gross_usd, net_usd]
+    title: Gross And Net Revenue By Purchase Category
+  revenue_mix:
+    type: line
+    query: monthly_revenue
+    x: activity_month
+    y: studio_net_revenue_usd
+    color: revenue_stream
+    title: Monthly Studio Revenue By Stream
+  platform_revenue:
+    type: bar
+    query: platform_performance
+    x: platform
+    y: studio_net_revenue_usd
+    title: Studio Net Revenue By Storefront
+  category_detail:
+    type: table
+    query: category_performance
+    title: Category Sales Summary
+rows:
+  - cols:
+      - width: "62%"
+        rows:
+          - category_revenue
+      - width: "38%"
+        rows:
+          - platform_revenue
+  - revenue_mix
+  - category_detail
